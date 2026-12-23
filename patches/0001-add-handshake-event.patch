@@ -1,0 +1,69 @@
+diff --git a/include/addon_api.h b/include/addon_api.h
+index 9a2d050..42ed29f 100644
+--- a/include/addon_api.h
++++ b/include/addon_api.h  
+@@ -14,9 +14,10 @@
+ #define  addon_api_h
+ 
+ #include <stdbool.h>
++#include <stddef.h> 
+ #include <stdint.h>
+ 
+-#define ADDON_API_VERSION 7
++#define ADDON_API_VERSION 8
+ 
+ typedef struct bp_api bp_api;
+ typedef struct bp_player bp_player;
+@@ -279,6 +280,12 @@ typedef struct {
+ 	const char* version_string;
+ } bp_crash_event;
+ 
++typedef struct {
++	const uint8_t* data;
++	size_t length;
++} bp_handshake_event;
++typedef void (*bp_handshake_fn)(const bp_api* api, bp_handshake_event* event);
++
+ typedef void (*bp_player_join_fn)(const  bp_api* api, const bp_player_join_event* event);
+ typedef void (*bp_player_leave_fn)(const bp_api* api, const bp_player_leave_event* event);
+ typedef void (*bp_player_chat_fn)(const bp_api   *   api, bp_player_chat_event* event);
+@@ -311,6 +318,7 @@ typedef struct {
+ 	bp_crash_event_fn crash;
+ 	bp_addon_load_fn addonLoad;
+ 	bp_addon_unload_fn addonUnload;
++	bp_handshake_fn handshake;
+ } bp_addon_events;
+ 
+ typedef struct {
+diff --git a/src/bpp_server/player_conn/server_pconnstate_manager.cpp b/src/bpp_server/player_conn/server_pconnstate_manager.cpp
+index 65cf8fb..5f12fb5 100644
+--- a/src/bpp_server/player_conn/server_pconnstate_manager.cpp
++++ b/src/bpp_server/player_conn/server_pconnstate_manager.cpp
+@@ -85,6 +85,10 @@ void PlayerConnStateManager::HandleConnectionState(PlayerSessionMP& _session, Se
+ void PlayerConnStateManager::HandleHandshake(PlayerSessionMP& _session, Server& _server) {
+ 	if (!_session.stream->HasData())
+ 		return;
++
++	bp_handshake_event event{ _session.stream->PeekData(), _session.stream->PeekSize() };
++	_server.GetAddonManager().Broadcast(&bp_addon_events::handshake, event);
++
+ 	PacketId packetId = _session.stream->Read<PacketId>();
+ 
+ 	if (_session.stream->CheckAndClearShortRead())
+diff --git a/src/bpp_shared/networking/network_stream.h b/src/bpp_shared/networking/network_stream.h
+index 4bf4598..7d4d552 100644
+--- a/src/bpp_shared/networking/network_stream.h 
++++ b/src/bpp_shared/networking/network_stream.h
+@@ -110,6 +110,13 @@ public: 
+ 	// drains everything currently available  on the socket into the  internal read  buffer
+ 	virtual void DrainToBuffer();
+ 
++	const uint8_t* PeekData() const { 
++		return readBuffer.data() + readPos;  
++	}
++	size_t PeekSize() const {
++		return readBuffer.size() - readPos;
++	}
++
+ 	// check if  there  is unconsumed buffer data
+ 	bool HasData();
